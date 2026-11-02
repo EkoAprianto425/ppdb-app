@@ -80,7 +80,7 @@ class StudentManagementController extends Controller
 
         $columns = [
             'No', 'Tgl Daftar Akun', 'Nama Pembuat Akun', 'Nama Lengkap', 'Nama Panggilan', 'Email', 'No. WhatsApp',
-            'Asal Sekolah', 'Alasan Memilih', 'Sumber Informasi', 'Jenjang Tujuan', 'Tahun Ajaran', 'Gelombang',
+            'Asal Sekolah', 'Alasan Memilih', 'Sumber Informasi', 'Nama Sumber Informasi', 'Jenjang Tujuan', 'Tahun Ajaran', 'Gelombang',
             'Status PPDB', 'Status Kelulusan', 'Deadline Daftar Ulang', 'Tempat Lahir', 'Tanggal Lahir',
             'Jenis Kelamin', 'Agama', 'Alamat', 'Provinsi', 'Kabupaten', 'Kecamatan', 'Kebutuhan Khusus',
             'Anak Ke', 'Dari Saudara', 'Nama Ayah', 'Pendidikan Ayah', 'Pekerjaan Ayah', 'Penghasilan Ayah',
@@ -181,6 +181,7 @@ class StudentManagementController extends Controller
                 $student->asal_sekolah ?? '-',
                 $student->alasan_memilih ?? '-',
                 $student->sumber_informasi ?? '-',
+                $student->sumber_informasi_tambahan ?: '-',
                 $student->educationalLevel?->name ?? '-',
                 $reg?->academicYear?->name ?? '-',
                 $reg?->registrationWave?->name ?? '-',
@@ -224,7 +225,7 @@ class StudentManagementController extends Controller
         }
 
         // ── Lebar kolom ───────────────────────────────────────────────────────
-        $colWidths = [4, 16, 22, 25, 15, 28, 16, 20, 30, 20, 14, 14, 15, 12, 14, 18, 15, 14, 12, 12, 30, 22, 22, 22, 18, 8, 10, 22, 16, 18, 16, 22, 16, 18, 16, 20];
+        $colWidths = [4, 16, 22, 25, 15, 28, 16, 20, 30, 20, 22, 14, 14, 15, 12, 14, 18, 15, 14, 12, 12, 30, 22, 22, 22, 18, 8, 10, 22, 16, 18, 16, 22, 16, 18, 16, 20];
         foreach ($colWidths as $ci => $width) {
             $sheet->getColumnDimensionByColumn($ci + 1)->setWidth($width);
         }
