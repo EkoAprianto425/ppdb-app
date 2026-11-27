@@ -18,7 +18,9 @@ class ExamController extends Controller
 
         $schedules = [];
         if (!$registration->exam_schedule_id) {
-            $schedules = \App\Models\ExamSchedule::where('educational_level_id', Auth::user()->educational_level_id)->get();
+            $schedules = \App\Models\ExamSchedule::where('educational_level_id', Auth::user()->educational_level_id)
+                ->where('date', '>=', now()->toDateString())
+                ->get();
         }
 
         return view('pendaftaran.exam', compact('registration', 'schedules'));
