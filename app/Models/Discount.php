@@ -31,4 +31,9 @@ class Discount extends Model
     {
         return $this->belongsTo(RegistrationWave::class);
     }
+
+    public function discountApplications()
+    {
+        return $this->hasMany(DiscountApplication::class);
+    }
 }

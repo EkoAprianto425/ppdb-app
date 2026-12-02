@@ -8,9 +8,11 @@
     $userParentUnit = $user->educationalLevel?->parent_unit;
 
     $discounts = \App\Models\Discount::where('is_active', true)
-        ->where(function ($q) {
-            $q->whereNull('qty')->orWhere('qty', '>', 0);
-        })
+        ->withCount([
+            'discountApplications as used_qty_count' => function ($q) {
+                $q->where('status', '!=', 'rejected');
+            },
+        ])
         ->where(function ($q) use ($userParentUnit) {
             $q->whereNull('educational_level_id');
             if ($userParentUnit) {
@@ -18,7 +20,12 @@
                     $q2->where('parent_unit', $userParentUnit);
                 });
             }
-        })->get();
+        })
+        ->get()
+        ->filter(function ($discount) {
+            return is_null($discount->qty) || $discount->used_qty_count < $discount->qty;
+        })
+        ->values();
         
     $isAlumni = stripos($user->asal_sekolah ?? '', 'AL HASRA') !== false;
 

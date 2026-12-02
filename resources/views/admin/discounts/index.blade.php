@@ -77,8 +77,19 @@
                                     <span class="text-[11px] font-bold themed-text text-primary">Biaya Pendaftaran: Rp {{ number_format($discount->amount, 0, ',', '.') }}</span>
                                     <span class="text-[9px] themed-text-muted font-bold italic">Biaya SPP: Rp {{ number_format($discount->spp_amount, 0, ',', '.') }}</span>
                                 @else
+                                    @php
+                                        $totalQty = (int) ($discount->qty ?? 0);
+                                        $usedQty = (int) ($discount->used_qty_count ?? 0);
+                                        $remainingQty = max(0, $totalQty - $usedQty);
+                                    @endphp
                                     <span class="text-[11px] font-bold themed-text text-primary">Potongan: Rp {{ number_format($discount->amount, 0, ',', '.') }}</span>
-                                    <span class="text-[9px] themed-text-muted font-bold italic">Sisa Kuota: {{ $discount->qty }}</span>
+                                    <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[9px] themed-text-muted font-bold italic">
+                                        <span>Kuota: {{ $totalQty }}</span>
+                                        <span>•</span>
+                                        <span>Kuota Diajukan: {{ $usedQty }}</span>
+                                        <span>•</span>
+                                        <span>Kuota Sisa: {{ $remainingQty }}</span>
+                                    </div>
                                 @endif
                             </div>
                         </td>

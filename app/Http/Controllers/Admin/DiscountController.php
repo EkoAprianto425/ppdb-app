@@ -14,7 +14,12 @@ class DiscountController extends Controller
     public function index(Request $request)
     {
         $user = auth()->user();
-        $query = Discount::with(['educationalLevel', 'registrationWave']);
+        $query = Discount::with(['educationalLevel', 'registrationWave'])
+            ->withCount([
+                'discountApplications as used_qty_count' => function ($q) {
+                    $q->where('status', '!=', 'rejected');
+                },
+            ]);
 
         // Filter based on role
         if (!$user->isSuperAdmin()) {

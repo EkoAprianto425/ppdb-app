@@ -33,8 +33,13 @@ class DiscountController extends Controller
             return back()->with('error', 'Program keringanan biaya ini sudah tidak aktif.');
         }
 
-        if (!is_null($discount->qty) && $discount->qty <= 0) {
-            return back()->with('error', 'Maaf, kuota untuk program keringanan biaya ini sudah habis.');
+        if (!is_null($discount->qty)) {
+            $usedCount = DiscountApplication::where('discount_id', $discount->id)
+                ->where('status', '!=', 'rejected')
+                ->count();
+            if ($usedCount >= $discount->qty) {
+                return back()->with('error', 'Maaf, kuota untuk program keringanan biaya ini sudah habis.');
+            }
         }
 
         // Jika kategori anak_pegawai, status kepegawaian wajib diisi
@@ -102,8 +107,14 @@ class DiscountController extends Controller
                     throw new \RuntimeException('Program keringanan biaya ini sudah tidak aktif.');
                 }
 
-                if (!is_null($lockedDiscount->qty) && $lockedDiscount->qty <= 0) {
-                    throw new \RuntimeException('Maaf, kuota untuk program keringanan biaya ini sudah habis.');
+                if (!is_null($lockedDiscount->qty)) {
+                    $usedCount = DiscountApplication::where('discount_id', $lockedDiscount->id)
+                        ->where('status', '!=', 'rejected')
+                        ->lockForUpdate()
+                        ->count();
+                    if ($usedCount >= $lockedDiscount->qty) {
+                        throw new \RuntimeException('Maaf, kuota untuk program keringanan biaya ini sudah habis.');
+                    }
                 }
 
                 $alreadyApplied = DiscountApplication::where('registration_id', $registration->id)
@@ -120,10 +131,6 @@ class DiscountController extends Controller
                     'status'          => 'pending',
                     'document_path'   => $documentPath,
                 ]);
-
-                if (!is_null($lockedDiscount->qty)) {
-                    $lockedDiscount->decrement('qty');
-                }
             });
         } catch (\RuntimeException $e) {
             if ($documentPath) {
