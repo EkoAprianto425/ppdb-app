@@ -17,7 +17,13 @@ class StudentManagementController extends Controller
         
         // Base Query: Start from User to include "Tamu" (registered only)
         $query = User::where('role', User::ROLE_SISWA)
-            ->with(['registration.payments', 'registration.examSchedule', 'educationalLevel', 'registration.registrationWave']);
+            ->with([
+                'registration.payments',
+                'registration.examSchedule',
+                'educationalLevel',
+                'registration.registrationWave',
+                'registration.discountApplications.discount',
+            ]);
 
         // Filter Jenjang (Tujuan) - Terutama untuk Super Admin
         if ($request->filled('level_id')) {
@@ -54,7 +60,13 @@ class StudentManagementController extends Controller
     {
         $user = auth()->user();
         $query = User::where('role', User::ROLE_SISWA)
-            ->with(['registration.payments', 'registration.examSchedule', 'educationalLevel', 'registration.registrationWave']);
+            ->with([
+                'registration.payments',
+                'registration.examSchedule',
+                'educationalLevel',
+                'registration.registrationWave',
+                'registration.discountApplications.discount',
+            ]);
 
         if ($request->filled('level_id')) {
             $query->where('educational_level_id', $request->level_id);
@@ -84,7 +96,7 @@ class StudentManagementController extends Controller
             'Status PPDB', 'Status Kelulusan', 'Deadline Daftar Ulang', 'Tempat Lahir', 'Tanggal Lahir',
             'Jenis Kelamin', 'Agama', 'Alamat', 'Provinsi', 'Kabupaten', 'Kecamatan', 'Kebutuhan Khusus',
             'Anak Ke', 'Dari Saudara', 'Nama Ayah', 'Pendidikan Ayah', 'Pekerjaan Ayah', 'Penghasilan Ayah',
-            'Nama Ibu', 'Pendidikan Ibu', 'Pekerjaan Ibu', 'Penghasilan Ibu', 'Jadwal Ujian'
+            'Nama Ibu', 'Pendidikan Ibu', 'Pekerjaan Ibu', 'Penghasilan Ibu', 'Jadwal Ujian', 'Keringanan & Status'
         ];
         $lastCol = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(count($columns));
 
@@ -170,6 +182,20 @@ class StudentManagementController extends Controller
                 ? ($kecamatanMap[$reg->kecamatan] ?? AppCache::regionLookup('kecamatan', 'kode_kec', $reg->kecamatan) ?? $reg->kecamatan)
                 : '-';
 
+            $keringananStatus = $reg && $reg->discountApplications->isNotEmpty()
+                ? $reg->discountApplications->map(function ($app) {
+                    $statusLabel = match ($app->status) {
+                        'approved' => 'Disetujui',
+                        'rejected' => 'Ditolak',
+                        'pending'  => 'Menunggu',
+                        default    => ucfirst((string) $app->status),
+                    };
+                    $discountName = $app->discount?->name ?? 'Keringanan';
+
+                    return "{$discountName} ({$statusLabel})";
+                })->implode(', ')
+                : '-';
+
             $rowData = [
                 $i + 1,
                 $student->created_at->format('d/m/Y H:i'),
@@ -208,6 +234,7 @@ class StudentManagementController extends Controller
                 $reg?->pekerjaan_ibu ?? '-',
                 $reg?->penghasilan_ibu ? 'Rp ' . number_format($reg->penghasilan_ibu, 0, ',', '.') : '-',
                 $reg?->examSchedule ? $reg->examSchedule->date . ' ' . substr($reg->examSchedule->time_start, 0, 5) : '-',
+                $keringananStatus,
             ];
 
             foreach ($rowData as $ci => $val) {
@@ -225,7 +252,7 @@ class StudentManagementController extends Controller
         }
 
         // ── Lebar kolom ───────────────────────────────────────────────────────
-        $colWidths = [4, 16, 22, 25, 15, 28, 16, 20, 30, 20, 22, 14, 14, 15, 12, 14, 18, 15, 14, 12, 12, 30, 22, 22, 22, 18, 8, 10, 22, 16, 18, 16, 22, 16, 18, 16, 20];
+        $colWidths = [4, 16, 22, 25, 15, 28, 16, 20, 30, 20, 22, 14, 14, 15, 12, 14, 18, 15, 14, 12, 12, 30, 22, 22, 22, 18, 8, 10, 22, 16, 18, 16, 22, 16, 18, 16, 20, 30];
         foreach ($colWidths as $ci => $width) {
             $sheet->getColumnDimensionByColumn($ci + 1)->setWidth($width);
         }
