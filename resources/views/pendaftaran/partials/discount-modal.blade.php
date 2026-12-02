@@ -8,6 +8,9 @@
     $userParentUnit = $user->educationalLevel?->parent_unit;
 
     $discounts = \App\Models\Discount::where('is_active', true)
+        ->where(function ($q) {
+            $q->whereNull('qty')->orWhere('qty', '>', 0);
+        })
         ->where(function ($q) use ($userParentUnit) {
             $q->whereNull('educational_level_id');
             if ($userParentUnit) {

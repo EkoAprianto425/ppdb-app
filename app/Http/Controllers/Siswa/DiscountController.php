@@ -7,6 +7,8 @@ use App\Models\Discount;
 use App\Models\DiscountApplication;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 class DiscountController extends Controller
 {
@@ -26,6 +28,14 @@ class DiscountController extends Controller
         }
 
         $discount = Discount::findOrFail($request->discount_id);
+
+        if (!$discount->is_active) {
+            return back()->with('error', 'Program keringanan biaya ini sudah tidak aktif.');
+        }
+
+        if (!is_null($discount->qty) && $discount->qty <= 0) {
+            return back()->with('error', 'Maaf, kuota untuk program keringanan biaya ini sudah habis.');
+        }
 
         // Jika kategori anak_pegawai, status kepegawaian wajib diisi
         if ($discount->category === 'anak_pegawai' && empty($request->employee_status)) {
@@ -82,13 +92,46 @@ class DiscountController extends Controller
             }
         }
 
-        DiscountApplication::create([
-            'registration_id' => $registration->id,
-            'discount_id'     => $discount->id,
-            'employee_status' => $discount->category === 'anak_pegawai' ? $request->employee_status : null,
-            'status'          => 'pending',
-            'document_path'   => $documentPath,
-        ]);
+        try {
+            DB::transaction(function () use ($discount, $registration, $request, $documentPath) {
+                $lockedDiscount = Discount::where('id', $discount->id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                if (!$lockedDiscount->is_active) {
+                    throw new \RuntimeException('Program keringanan biaya ini sudah tidak aktif.');
+                }
+
+                if (!is_null($lockedDiscount->qty) && $lockedDiscount->qty <= 0) {
+                    throw new \RuntimeException('Maaf, kuota untuk program keringanan biaya ini sudah habis.');
+                }
+
+                $alreadyApplied = DiscountApplication::where('registration_id', $registration->id)
+                    ->lockForUpdate()
+                    ->exists();
+                if ($alreadyApplied) {
+                    throw new \RuntimeException('Anda sudah mengajukan keringanan biaya sebelumnya.');
+                }
+
+                DiscountApplication::create([
+                    'registration_id' => $registration->id,
+                    'discount_id'     => $lockedDiscount->id,
+                    'employee_status' => $lockedDiscount->category === 'anak_pegawai' ? $request->employee_status : null,
+                    'status'          => 'pending',
+                    'document_path'   => $documentPath,
+                ]);
+
+                if (!is_null($lockedDiscount->qty)) {
+                    $lockedDiscount->decrement('qty');
+                }
+            });
+        } catch (\RuntimeException $e) {
+            if ($documentPath) {
+                Storage::disk('public')->delete($documentPath);
+            }
+
+            return back()->with('error', $e->getMessage());
+        }
 
         return back()->with('status', 'Pengajuan keringanan biaya berhasil dikirim dan sedang menunggu verifikasi.');
     }
