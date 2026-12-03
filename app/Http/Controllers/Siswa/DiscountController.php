@@ -59,8 +59,10 @@ class DiscountController extends Controller
             return back()->with('error', $label);
         }
 
-        // Check if already applied
-        $existing = DiscountApplication::where('registration_id', $registration->id)->first();
+        // Check if already applied (allow re-applying if previous application was rejected)
+        $existing = DiscountApplication::where('registration_id', $registration->id)
+            ->where('status', '!=', 'rejected')
+            ->first();
         if ($existing) {
             return back()->with('error', 'Anda sudah mengajukan keringanan biaya. Status saat ini: ' . ucfirst($existing->status));
         }
@@ -118,6 +120,7 @@ class DiscountController extends Controller
                 }
 
                 $alreadyApplied = DiscountApplication::where('registration_id', $registration->id)
+                    ->where('status', '!=', 'rejected')
                     ->lockForUpdate()
                     ->exists();
                 if ($alreadyApplied) {

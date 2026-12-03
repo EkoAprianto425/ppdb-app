@@ -117,10 +117,16 @@
             <h3 class="text-sm font-bold themed-text uppercase tracking-widest mb-1">Informasi Administrasi</h3>
             <p class="text-xs themed-text-muted">Bagi calon peserta didik baru yang <b>mengundurkan diri</b> maka <b>semua biaya</b> yang telah dibayarkan <b>tidak dapat ditarik kembali/tidak dikembalikan.</b></p>
         </div>
-        <div>
+        <div class="flex flex-col items-end gap-3">
             {{-- Jika sudah ada pengajuan keringanan: tampilkan info discount --}}
             @if($activeDiscountApp)
                 @include('pendaftaran.partials.discount-info')
+
+                @if($activeDiscountApp->status === 'rejected' && $hasPaidFee2)
+                    <button @click="$dispatch('open-discount-modal')" class="px-6 py-2.5 rounded-xl bg-purple-500 hover:bg-purple-400 text-white text-[10px] font-bold uppercase shadow-lg shadow-purple-500/20 transition-all active:scale-95 whitespace-nowrap">
+                        Ajukan Keringanan Ulang
+                    </button>
+                @endif
 
             {{-- Jika belum ada pengajuan tapi sudah ada pembayaran sort_order > 1: tampilkan tombol --}}
             @elseif($hasPaidFee2)
@@ -220,7 +226,7 @@
                         <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
                     </svg>
                     <p class="text-[11px] text-amber-400 leading-relaxed">
-                        Pengajuan keringanan biaya hanya dapat dilakukan <strong>satu kali</strong>. Pastikan data dan dokumen yang Anda unggah sudah benar sebelum mengajukan.
+                        Pengajuan keringanan biaya hanya dapat diajukan ulang apabila pengajuan sebelumnya ditolak. Pastikan data dan dokumen yang Anda unggah sudah benar sebelum mengajukan.
                     </p>
                 </div>
 
@@ -242,7 +248,7 @@
 </template>
 @endif
 
-@if(!$activeDiscountApp)
+@if(!$activeDiscountApp || $activeDiscountApp->status === 'rejected')
     @include('pendaftaran.partials.discount-modal')
 @endif
 
