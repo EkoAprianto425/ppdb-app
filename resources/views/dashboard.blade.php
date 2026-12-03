@@ -39,8 +39,8 @@
 
         
     $unitLower = strtolower($user->educationalLevel?->parent_unit);
-    $brosurPdf = \App\Models\InformationPdf::where('type', 'brosur_' . $unitLower)->first();
-    $biayaPdf = \App\Models\InformationPdf::where('type', 'info_biaya_' . $unitLower)->first();
+    $brosurPdf = \App\Support\AppCache::informationPdfByType('brosur_' . $unitLower);
+    $biayaPdf = \App\Support\AppCache::informationPdfByType('info_biaya_' . $unitLower);
         
 @endphp
 
@@ -366,7 +366,7 @@
                 </div>
                 <div class="p-4 rounded-xl bg-white/5 border border-white/5">
                     <p class="text-[9px] themed-text-muted font-bold uppercase mb-1">Tahun Ajaran</p>
-                    <p class="text-sm font-bold themed-text">{{ \App\Models\AcademicYear::where('is_active', true)->first()->name ?? 'Belum Diatur' }}</p>
+                    <p class="text-sm font-bold themed-text">{{ \App\Support\AppCache::activeAcademicYear()?->name ?? 'Belum Diatur' }}</p>
                 </div>
             </div>
         </div>

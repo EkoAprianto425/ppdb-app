@@ -3,7 +3,7 @@
 namespace App\Traits;
 
 use App\Scopes\ActiveAcademicYearScope;
-use App\Models\AcademicYear;
+use App\Support\AppCache;
 
 trait HasActiveAcademicYear
 {
@@ -20,7 +20,7 @@ trait HasActiveAcademicYear
         // Auto-inject academic_year_id upon creation
         static::creating(function ($model) {
             if (empty($model->academic_year_id)) {
-                $activeYearId = AcademicYear::where('is_active', true)->value('id');
+                $activeYearId = AppCache::activeAcademicYear()?->id;
                 
                 if ($activeYearId) {
                     $model->academic_year_id = $activeYearId;

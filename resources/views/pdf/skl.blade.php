@@ -168,7 +168,7 @@
 </head>
 <body>
 @php
-$academicYear = \App\Models\AcademicYear::where('is_active', 1)->first();
+$academicYear = \App\Support\AppCache::activeAcademicYear();
 @endphp
     <div class="wrapper">
         <div class="inner-wrapper">

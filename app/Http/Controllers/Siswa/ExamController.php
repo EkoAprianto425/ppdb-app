@@ -65,13 +65,12 @@ class ExamController extends Controller
         }
 
         $unit = Auth::user()->educationalLevel->parent_unit;
-        if ($unit == 'SMP') {
-            $pdf = \App\Models\InformationPdf::where('type', 'kisi_kisi_ujian_smp')->get();
-        }else if ($unit == 'SMA') {
-            $pdf = \App\Models\InformationPdf::where('type', 'kisi_kisi_ujian_sma')->get();
-        }else {
-            $pdf = \App\Models\InformationPdf::where('type', 'kisi_kisi_ujian_smk')->get();
-        }
+        $type = match ($unit) {
+            'SMP'   => 'kisi_kisi_ujian_smp',
+            'SMA'   => 'kisi_kisi_ujian_sma',
+            default => 'kisi_kisi_ujian_smk',
+        };
+        $pdf = \App\Support\AppCache::informationPdfsByType($type);
 
         if ($pdf->isEmpty()) {
             return back()->with('error', 'Kisi-kisi ujian belum tersedia.');

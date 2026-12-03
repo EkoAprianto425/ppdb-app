@@ -19,7 +19,7 @@
                 @php
                     $unit = auth()->user()->educationalLevel?->parent_unit;
                     $adminRole = 'admin_' . strtolower($unit);
-                    $adminWa = \App\Models\User::where('role', $adminRole)->whereNotNull('whatsapp_number')->first()?->whatsapp_number ?? '-';
+                    $adminWa = \App\Support\AppCache::adminWaByRole($adminRole) ?? '-';
                 @endphp
                 <p class="themed-text-muted text-xs">Jika anda ingin merubah data formulir ini, harap hubungi Admin <b>{{ $unit }}</b> di nomor berikut <b><a href="https://wa.me/{{ preg_replace('/[^0-9]/', '', $adminWa) }}" target="_blank" class="text-emerald-500 hover:underline">{{ $adminWa }}</a></b></p>
             </div>

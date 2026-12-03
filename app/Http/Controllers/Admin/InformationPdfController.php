@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\InformationPdf;
+use App\Support\AppCache;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 
@@ -56,6 +57,8 @@ class InformationPdfController extends Controller
             'file_path' => $path,
         ]);
 
+        AppCache::forgetInformationPdfs();
+
         return back()->with('status', 'File PDF berhasil diunggah.');
     }
 
@@ -67,6 +70,7 @@ class InformationPdfController extends Controller
         }
         
         $informationPdf->delete();
+        AppCache::forgetInformationPdfs();
 
         return back()->with('status', 'File PDF berhasil dihapus.');
     }

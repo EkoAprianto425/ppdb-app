@@ -24,7 +24,7 @@ class AppCache
     {
         $cached = Cache::get($key);
 
-        if ($cached !== null && !($cached instanceof EloquentCollection) && !($cached instanceof Collection) && !is_string($cached) && !is_null($cached)) {
+        if ($cached !== null && !($cached instanceof EloquentCollection) && !($cached instanceof Collection) && !is_string($cached) && !is_array($cached) && !is_null($cached)) {
             Cache::forget($key);
             $cached = null;
         }
@@ -219,5 +219,77 @@ class AppCache
             Cache::put("region_lookup_{$column}_{$kode}", $result, self::TTL_REGION);
         }
         return $result;
+    }
+
+    // ─── Admin WhatsApp Numbers ───────────────────────────────────────────────
+
+    public static function adminWaNumbers(): EloquentCollection
+    {
+        $query = fn () => \App\Models\User::whereIn('role', [
+            \App\Models\User::ROLE_ADMIN_SMP,
+            \App\Models\User::ROLE_ADMIN_SMA,
+            \App\Models\User::ROLE_ADMIN_SMK,
+            \App\Models\User::ROLE_ADMIN_ADM,
+        ])->whereNotNull('whatsapp_number')
+            ->where('whatsapp_number', '!=', '')
+            ->orderBy('role', 'asc')
+            ->get();
+
+        $result = self::safeRemember('admin_wa_numbers', self::TTL_STATIC, $query);
+        return $result instanceof EloquentCollection ? $result : $query();
+    }
+
+    public static function adminWaByRole(string $role): ?string
+    {
+        return self::adminWaNumbers()->firstWhere('role', $role)?->whatsapp_number;
+    }
+
+    public static function forgetAdminWaNumbers(): void
+    {
+        Cache::forget('admin_wa_numbers');
+    }
+
+    // ─── Settings ─────────────────────────────────────────────────────────────
+
+    public static function settings(): array
+    {
+        $query = fn () => \App\Models\Setting::pluck('value', 'key')->toArray();
+        $result = self::safeRemember('app_settings', self::TTL_STATIC, $query);
+        return is_array($result) ? $result : $query();
+    }
+
+    public static function setting(string $key, mixed $default = null): mixed
+    {
+        $settings = self::settings();
+        return array_key_exists($key, $settings) ? $settings[$key] : $default;
+    }
+
+    public static function forgetSettings(): void
+    {
+        Cache::forget('app_settings');
+    }
+
+    // ─── Information PDFs ─────────────────────────────────────────────────────
+
+    public static function informationPdfs(): EloquentCollection
+    {
+        $query = fn () => \App\Models\InformationPdf::all();
+        $result = self::safeRemember('information_pdfs_all', self::TTL_STATIC, $query);
+        return $result instanceof EloquentCollection ? $result : $query();
+    }
+
+    public static function informationPdfByType(string $type): ?\App\Models\InformationPdf
+    {
+        return self::informationPdfs()->firstWhere('type', $type);
+    }
+
+    public static function informationPdfsByType(string $type): EloquentCollection
+    {
+        return self::informationPdfs()->where('type', $type)->values();
+    }
+
+    public static function forgetInformationPdfs(): void
+    {
+        Cache::forget('information_pdfs_all');
     }
 }

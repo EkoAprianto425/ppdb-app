@@ -5,7 +5,7 @@ namespace App\Scopes;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Scope;
-use App\Models\AcademicYear;
+use App\Support\AppCache;
 
 class ActiveAcademicYearScope implements Scope
 {
@@ -18,7 +18,7 @@ class ActiveAcademicYearScope implements Scope
      */
     public function apply(Builder $builder, Model $model)
     {
-        $activeYearId = AcademicYear::where('is_active', true)->value('id');
+        $activeYearId = AppCache::activeAcademicYear()?->id;
 
         if ($activeYearId) {
             $builder->where($model->getTable() . '.academic_year_id', $activeYearId);

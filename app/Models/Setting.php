@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\AppCache;
 use Illuminate\Database\Eloquent\Model;
 
 class Setting extends Model
@@ -10,13 +11,13 @@ class Setting extends Model
 
     public static function get($key, $default = null)
     {
-        $setting = self::where('key', $key)->first();
-        return $setting ? $setting->value : $default;
+        return AppCache::setting((string) $key, $default);
     }
 
     public static function set($key, $value)
     {
         self::updateOrCreate(['key' => $key], ['value' => $value]);
+        AppCache::forgetSettings();
     }
 }
 

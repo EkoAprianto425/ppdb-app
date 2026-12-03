@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Support\AppCache;
 use Illuminate\Http\Request;
 
 class AdminManagementController extends Controller
@@ -39,6 +40,8 @@ class AdminManagementController extends Controller
             'whatsapp_number' => $request->whatsapp_number,
         ]);
 
+        AppCache::forgetAdminWaNumbers();
+
         return back()->with('status', 'User Admin berhasil ditambahkan.');
     }
 
@@ -66,6 +69,8 @@ class AdminManagementController extends Controller
 
         $user->update($data);
 
+        AppCache::forgetAdminWaNumbers();
+
         return back()->with('status', 'User Admin berhasil diperbarui.');
     }
 
@@ -76,6 +81,8 @@ class AdminManagementController extends Controller
         }
 
         $user->delete();
+        AppCache::forgetAdminWaNumbers();
+
         return back()->with('status', 'User Admin berhasil dihapus.');
     }
 }
