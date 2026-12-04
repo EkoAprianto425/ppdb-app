@@ -11,7 +11,7 @@ class SidigsRecordController extends Controller
 {
     public function index()
     {
-        $records = SidigsRecord::with('registration.user')->latest()->paginate(15);
+        $records = SidigsRecord::with('registration.user.educationalLevel')->latest()->get();
         return view('admin.sidigs.index', compact('records'));
     }
 
