@@ -19,8 +19,11 @@
     $isAlumni = str_contains(strtolower($user->asal_sekolah ?? ''), 'al hasra');
     $resolveAmount = fn($f) => ($isAlumni && $f->sort_order == 1) ? 200000 : $f->amount;
     
-    // Ambil jadwal ujian yang tersedia untuk unit siswa
-    $schedules = \App\Models\ExamSchedule::where('unit', $user->educationalLevel?->name)->get();
+    // Ambil jadwal ujian yang tersedia untuk unit siswa (hanya tanggal hari ini atau mendatang)
+    $schedules = \App\Models\ExamSchedule::where('unit', $user->educationalLevel?->name)
+        ->where('date', '>=', now()->toDateString())
+        ->orderBy('date')
+        ->get();
     $hasExam = $registration && $registration->exam_schedule_id;
     $examPast = $hasExam && \Carbon\Carbon::parse($registration->examSchedule->date)->isPast();
 

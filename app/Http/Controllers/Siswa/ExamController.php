@@ -32,9 +32,17 @@ class ExamController extends Controller
             'exam_schedule_id' => 'required|exists:exam_schedules,id',
         ]);
 
+        $schedule = \App\Models\ExamSchedule::where('id', $request->exam_schedule_id)
+            ->where('date', '>=', now()->toDateString())
+            ->first();
+
+        if (!$schedule) {
+            return back()->with('error', 'Jadwal ujian yang dipilih sudah terlewat atau tidak tersedia.');
+        }
+
         $registration = Auth::user()->registration;
         $registration->update([
-            'exam_schedule_id' => $request->exam_schedule_id,
+            'exam_schedule_id' => $schedule->id,
         ]);
 
         return back()->with('status', 'Jadwal ujian berhasil dipilih.');
