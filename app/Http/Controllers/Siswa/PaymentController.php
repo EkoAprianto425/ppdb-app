@@ -61,7 +61,7 @@ class PaymentController extends Controller
 
         // Hitung Summary
         $totalFees = $feeData->sum('amount');
-        $totalPaid = $registration->payments()->where('status', 'success')->sum('amount');
+        $totalPaid = $registration->payments()->where('status', 'success')->sum('paid_amount');
         $remaining = $totalFees - $totalPaid;
 
         return view('pendaftaran.financial', compact('registration', 'feeData', 'totalFees', 'totalPaid', 'remaining', 'approvedDiscount'));
@@ -105,7 +105,7 @@ class PaymentController extends Controller
             abort(403);
         }
 
-        if ($payment->status === Payment::STATUS_SUCCESS) {
+        if ($payment->isFullyPaid()) {
             return back()->with('status', 'Pembayaran sudah lunas.');
         }
 
@@ -150,15 +150,17 @@ class PaymentController extends Controller
                         } catch (\Throwable) {}
                     }
 
+                    $newPaidAmount = max((float) ($payment->paid_amount ?? 0), (float) $terbayar);
+
                     $payment->update([
                         'status'      => Payment::STATUS_SUCCESS,
-                        'paid_amount' => $terbayar,
+                        'paid_amount' => $newPaidAmount,
                         'verified_at' => $verifiedAt
                     ]);
-                    if ($fee && $fee->sort_order == 1) {
+                    if ($fee && $fee->sort_order == 1 && $payment->isFullyPaid()) {
                         $payment->registration->update(['payment_status' => 'success']);
                     }
-                    return back()->with('status', 'Pembayaran VA sebesar Rp ' . number_format($terbayar, 0, ',', '.') . ' telah berhasil dilunasi!');
+                    return back()->with('status', 'Pembayaran VA sebesar Rp ' . number_format($newPaidAmount, 0, ',', '.') . ' telah berhasil dicatat!');
                 }
 
                 return back()->with('status', 'Status VA masih belum dibayar.');

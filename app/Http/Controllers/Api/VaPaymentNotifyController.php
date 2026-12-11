@@ -7,6 +7,7 @@ use App\Models\ApiBankLog;
 use App\Models\Payment;
 use App\Models\AdministrativeFee;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 
@@ -77,15 +78,41 @@ class VaPaymentNotifyController extends Controller
         $vaRef    = $request->input('va_ref');
         $notes    = $request->input('notes');
 
-        // --- 2. Cari record payment berdasarkan VA number ---
+        // --- 2. Idempotency check berdasarkan va_ref (jika ada) ---
+        if (!empty($vaRef)) {
+            $duplicateRef = ApiBankLog::where('source', ApiBankLog::SOURCE_NOTIFY)
+                ->where('event', 'SUCCESS')
+                ->where('va_number', $vaNumber)
+                ->where('ref', $vaRef)
+                ->exists();
+
+            if ($duplicateRef) {
+                ApiBankLog::write(ApiBankLog::SOURCE_NOTIFY, ApiBankLog::LEVEL_INFO, 'ALREADY_PAID', [
+                    'va_number' => $vaNumber,
+                    'ref'       => $vaRef,
+                    'ip'        => $request->ip(),
+                    'message'   => 'Duplicate VA notify ref ignored',
+                ]);
+
+                return response()->json([
+                    'status'          => true,
+                    'responseCode'    => '2002501',
+                    'responseMessage' => 'Payment Already Processed',
+                    'message'         => 'Transaksi dengan referensi ini sudah diproses sebelumnya.',
+                    'data'            => null,
+                ], 200);
+            }
+        }
+
+        // --- 3. Cari record payment yang masih terbuka (pending atau cicilan belum lunas) ---
         $payment = Payment::with(['registration.user'])
             ->where('va_number', $vaNumber)
-            ->where('status', Payment::STATUS_PENDING)
+            ->payable()
             ->latest()
             ->first();
 
         if (!$payment) {
-            // Cek apakah sudah pernah dibayar sebelumnya
+            // Cek apakah sudah lunas sebelumnya
             $alreadyPaid = Payment::where('va_number', $vaNumber)
                 ->where('status', Payment::STATUS_SUCCESS)
                 ->exists();
@@ -100,7 +127,7 @@ class VaPaymentNotifyController extends Controller
                     'status'          => true,
                     'responseCode'    => '2002501',
                     'responseMessage' => 'Payment Already Processed',
-                    'message'         => 'Pembayaran untuk VA ini sudah diproses sebelumnya.',
+                    'message'         => 'Pembayaran untuk VA ini sudah lunas sebelumnya.',
                     'data'            => null,
                 ], 200);
             }
@@ -114,38 +141,97 @@ class VaPaymentNotifyController extends Controller
                 'status'          => false,
                 'responseCode'    => '4042512',
                 'responseMessage' => 'Bill not found',
-                'message'         => 'Data Virtual Account tidak ditemukan atau bukan dalam status pending.',
+                'message'         => 'Data Virtual Account tidak ditemukan atau sudah tidak aktif.',
                 'data'            => null,
             ], 404);
         }
 
-        // --- 3. Validasi kesesuaian nominal (toleransi ±1 rupiah untuk pembulatan) ---
-        $expectedAmount = (float) $payment->amount;
-        if (abs($amount - $expectedAmount) > 1) {
+        // --- 4. Validasi nominal terhadap sisa tagihan & akumulasi dalam transaksi ---
+        $outcome = DB::transaction(function () use ($payment, $vaNumber, $amount, $paidAt, $vaRef, $notes) {
+            $locked = Payment::whereKey($payment->id)->lockForUpdate()->first();
+
+            if (!$locked || $locked->isFullyPaid()) {
+                return ['status' => 'already_paid'];
+            }
+
+            if (!empty($vaRef)) {
+                $duplicateRef = ApiBankLog::where('source', ApiBankLog::SOURCE_NOTIFY)
+                    ->where('event', 'SUCCESS')
+                    ->where('va_number', $vaNumber)
+                    ->where('ref', $vaRef)
+                    ->exists();
+
+                if ($duplicateRef) {
+                    return ['status' => 'already_paid'];
+                }
+            }
+
+            $remainingAmount = $locked->remainingAmount();
+            // Tolak hanya jika melebihi sisa tagihan (toleransi ±1 rupiah untuk pembulatan)
+            if ($amount > $remainingAmount + 1) {
+                return [
+                    'status'           => 'amount_mismatch',
+                    'remaining_amount' => $remainingAmount,
+                ];
+            }
+
+            $previousPaid  = (float) ($locked->paid_amount ?? 0);
+            $newPaidAmount = $previousPaid + $amount;
+
+            $locked->update([
+                'status'      => Payment::STATUS_SUCCESS,
+                'paid_amount' => $newPaidAmount,
+                'va_ref'      => $vaRef ?? $locked->va_ref,
+                'verified_at' => $paidAt,
+                'admin_note'  => $notes ?? ($previousPaid > 0
+                    ? 'Cicilan via API notifikasi (+Rp ' . number_format($amount, 0, ',', '.') . ', total Rp ' . number_format($newPaidAmount, 0, ',', '.') . ') pada ' . $paidAt
+                    : 'Dibayar via API notifikasi pada ' . $paidAt),
+            ]);
+
+            return [
+                'status'          => 'ok',
+                'payment'         => $locked,
+                'new_paid_amount' => $newPaidAmount,
+            ];
+        });
+
+        if ($outcome['status'] === 'already_paid') {
+            ApiBankLog::write(ApiBankLog::SOURCE_NOTIFY, ApiBankLog::LEVEL_INFO, 'ALREADY_PAID', [
+                'va_number' => $vaNumber,
+                'ref'       => $vaRef,
+                'ip'        => $request->ip(),
+            ]);
+
+            return response()->json([
+                'status'          => true,
+                'responseCode'    => '2002501',
+                'responseMessage' => 'Payment Already Processed',
+                'message'         => 'Pembayaran untuk VA ini sudah diproses sebelumnya.',
+                'data'            => null,
+            ], 200);
+        }
+
+        if ($outcome['status'] === 'amount_mismatch') {
+            $remainingAmount = $outcome['remaining_amount'];
+
             ApiBankLog::write(ApiBankLog::SOURCE_NOTIFY, ApiBankLog::LEVEL_WARNING, 'AMOUNT_MISMATCH', [
                 'va_number' => $vaNumber,
                 'ip'        => $request->ip(),
                 'amount'    => $amount,
-                'message'   => "Expected: {$expectedAmount}, Received: {$amount}",
+                'message'   => "Remaining: {$remainingAmount}, Received: {$amount}",
             ]);
 
             return response()->json([
                 'status'          => false,
                 'responseCode'    => '4002501',
-                'responseMessage' => 'Bad Request: Nominal tidak sesuai.',
-                'message'         => "Nominal yang dibayarkan (Rp " . number_format($amount, 0, ',', '.') . ") tidak sesuai dengan tagihan (Rp " . number_format($expectedAmount, 0, ',', '.') . ").",
+                'responseMessage' => 'Bad Request: Nominal melebihi sisa tagihan.',
+                'message'         => "Nominal yang dibayarkan (Rp " . number_format($amount, 0, ',', '.') . ") melebihi sisa tagihan (Rp " . number_format($remainingAmount, 0, ',', '.') . ").",
                 'data'            => null,
             ], 422);
         }
 
-        // --- 4. Update status payment ke sukses ---
-        $payment->update([
-            'status'      => Payment::STATUS_SUCCESS,
-            'paid_amount' => $amount,   // Nominal yang benar-benar dibayarkan via VA
-            'va_ref'      => $vaRef ?? $payment->va_ref,
-            'verified_at' => $paidAt,
-            'admin_note'  => $notes ?? ('Dibayar via API notifikasi pada ' . $paidAt),
-        ]);
+        $payment       = $outcome['payment'];
+        $newPaidAmount = $outcome['new_paid_amount'];
 
         // --- 5. Update payment_status registration jika ini fee pertama (Formulir) ---
         $fee = AdministrativeFee::where('name', $payment->fee_type)
@@ -153,7 +239,9 @@ class VaPaymentNotifyController extends Controller
             ->first();
 
         if ($fee && $fee->sort_order == 1) {
-            $payment->registration->update(['payment_status' => 'success']);
+            if ($payment->isFullyPaid()) {
+                $payment->registration->update(['payment_status' => 'success']);
+            }
         } else {
             // Post to SIDIGS for payments other than Formulir
             \App\Services\SidigsService::postStudent($payment->registration);
@@ -169,7 +257,7 @@ class VaPaymentNotifyController extends Controller
             'ip'        => $request->ip(),
             'amount'    => $amount,
             'ref'       => $vaRef,
-            'message'   => "Bayar sukses: {$namaSiswa} / {$payment->fee_type} / paid_at={$paidAt}",
+            'message'   => "Bayar sukses: {$namaSiswa} / {$payment->fee_type} / masuk={$amount} / total={$newPaidAmount} / paid_at={$paidAt}",
         ]);
 
         return response()->json([
@@ -178,13 +266,16 @@ class VaPaymentNotifyController extends Controller
             'responseMessage' => 'Successful',
             'message'         => 'Pembayaran berhasil diproses.',
             'data'            => [
-                'va_number'   => $payment->va_number,
-                'nama_siswa'  => $namaSiswa,
-                'fee_type'    => $payment->fee_type,
-                'amount'      => (float) $payment->amount,
-                'paid_amount' => $amount,
-                'paid_at'     => $paidAt,
-                'status'      => $payment->status,
+                'va_number'          => $payment->va_number,
+                'nama_siswa'         => $namaSiswa,
+                'fee_type'           => $payment->fee_type,
+                'amount'             => (float) $payment->amount,
+                'installment_amount' => $amount,
+                'paid_amount'        => $newPaidAmount,
+                'remaining_amount'   => $payment->remainingAmount(),
+                'is_fully_paid'      => $payment->isFullyPaid(),
+                'paid_at'            => $paidAt,
+                'status'             => $payment->status,
             ],
         ], 200);
     }

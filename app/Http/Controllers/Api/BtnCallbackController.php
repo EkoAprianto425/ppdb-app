@@ -8,6 +8,7 @@ use App\Models\Payment;
 use App\Models\Registration;
 use App\Models\AdministrativeFee;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class BtnCallbackController extends Controller
 {
@@ -48,14 +49,37 @@ class BtnCallbackController extends Controller
             ]);
         }
 
-        // Cari payment by va_number saja (ref BTN = ref transaksi bank, bukan va_ref)
-        // Sesuai contoh resmi BTN: query hanya by va, tidak filter ref
+        // Idempotency: cegah double-credit jika BTN mengirim retry callback dengan ref yang sama
+        if (!empty($ref)) {
+            $duplicateRef = ApiBankLog::where('source', ApiBankLog::SOURCE_BTN)
+                ->where('event', 'SUCCESS')
+                ->where('va_number', $vaNumber)
+                ->where('ref', $ref)
+                ->exists();
+
+            if ($duplicateRef) {
+                ApiBankLog::write(ApiBankLog::SOURCE_BTN, ApiBankLog::LEVEL_INFO, 'ALREADY_PAID', [
+                    'va_number' => $vaNumber,
+                    'ref'       => $ref,
+                    'ip'        => $request->ip(),
+                    'message'   => 'Duplicate BTN callback ref ignored',
+                ]);
+
+                return response()->json([
+                    'rsp' => '000',
+                    'rspdesc' => 'Transaction Already Processed'
+                ]);
+            }
+        }
+
+        // Cari payment yang masih terbuka untuk pembayaran (pending atau cicilan belum lunas)
         $payment = Payment::where('va_number', $vaNumber)
-            ->where('status', Payment::STATUS_PENDING)
+            ->payable()
+            ->latest()
             ->first();
 
         if (!$payment) {
-            // Check if already paid
+            // Check if already paid in full
             $alreadyPaid = Payment::where('va_number', $vaNumber)
                 ->where('status', Payment::STATUS_SUCCESS)
                 ->exists();
@@ -85,9 +109,6 @@ class BtnCallbackController extends Controller
             ]);
         }
 
-        // Ambil nominal terbayar dari payload jika ada, fallback ke amount tagihan
-        $terbayar = $payload['terbayar'] ?? $payload['amount'] ?? $payment->amount;
-
         // Parse waktu bayar dari tgl+jam BTN (format: YYYYMMDD + HHMMSS)
         $verifiedAt = now();
         if ($tgl && $jam) {
@@ -98,14 +119,75 @@ class BtnCallbackController extends Controller
             }
         }
 
-        // Update Payment
-        $payment->update([
-            'status'      => Payment::STATUS_SUCCESS,
-            'paid_amount' => $terbayar,
-            'verified_at' => $verifiedAt,
-            'va_ref'      => $ref ?? $payment->va_ref, // simpan ref callback BTN
-            'admin_note'  => 'Paid via BTN VA Callback'
-        ]);
+        $outcome = DB::transaction(function () use ($payment, $payload, $ref, $verifiedAt, $vaNumber) {
+            $locked = Payment::whereKey($payment->id)->lockForUpdate()->first();
+
+            if (!$locked || $locked->isFullyPaid()) {
+                return ['status' => 'already_paid'];
+            }
+
+            if (!empty($ref)) {
+                $duplicateRef = ApiBankLog::where('source', ApiBankLog::SOURCE_BTN)
+                    ->where('event', 'SUCCESS')
+                    ->where('va_number', $vaNumber)
+                    ->where('ref', $ref)
+                    ->exists();
+
+                if ($duplicateRef) {
+                    return ['status' => 'already_paid'];
+                }
+            }
+
+            // Ambil nominal terbayar dari payload jika ada, fallback ke sisa tagihan
+            $incomingAmount = (float) ($payload['terbayar'] ?? $payload['amount'] ?? $locked->remainingAmount());
+            if ($incomingAmount <= 0) {
+                return ['status' => 'invalid_amount'];
+            }
+
+            $previousPaid  = (float) ($locked->paid_amount ?? 0);
+            $newPaidAmount = $previousPaid + $incomingAmount;
+
+            $locked->update([
+                'status'      => Payment::STATUS_SUCCESS,
+                'paid_amount' => $newPaidAmount,
+                'verified_at' => $verifiedAt,
+                'va_ref'      => $ref ?? $locked->va_ref, // simpan ref callback BTN
+                'admin_note'  => $previousPaid > 0
+                    ? 'Cicilan VA BTN (+Rp ' . number_format($incomingAmount, 0, ',', '.') . ', total Rp ' . number_format($newPaidAmount, 0, ',', '.') . ')'
+                    : 'Paid via BTN VA Callback',
+            ]);
+
+            return [
+                'status'          => 'ok',
+                'payment'         => $locked,
+                'incoming_amount' => $incomingAmount,
+                'new_paid_amount' => $newPaidAmount,
+            ];
+        });
+
+        if ($outcome['status'] === 'already_paid') {
+            ApiBankLog::write(ApiBankLog::SOURCE_BTN, ApiBankLog::LEVEL_INFO, 'ALREADY_PAID', [
+                'va_number' => $vaNumber,
+                'ref'       => $ref,
+                'ip'        => $request->ip(),
+            ]);
+
+            return response()->json([
+                'rsp' => '000',
+                'rspdesc' => 'Transaction Already Processed'
+            ]);
+        }
+
+        if ($outcome['status'] === 'invalid_amount') {
+            return response()->json([
+                'rsp' => '001',
+                'rspdesc' => 'Invalid Payment Amount'
+            ]);
+        }
+
+        $payment        = $outcome['payment'];
+        $terbayar       = $outcome['incoming_amount'];
+        $newPaidAmount  = $outcome['new_paid_amount'];
 
         // Check if it's the first fee (Formulir) to update registration status
         $fee = AdministrativeFee::where('name', $payment->fee_type)
@@ -113,7 +195,9 @@ class BtnCallbackController extends Controller
             ->first();
 
         if ($fee && $fee->sort_order == 1) {
-            $payment->registration->update(['payment_status' => 'success']);
+            if ($payment->isFullyPaid()) {
+                $payment->registration->update(['payment_status' => 'success']);
+            }
         } else {
             // Post to SIDIGS for payments other than Formulir
             \App\Services\SidigsService::postStudent($payment->registration);
@@ -122,8 +206,8 @@ class BtnCallbackController extends Controller
         ApiBankLog::write(ApiBankLog::SOURCE_BTN, ApiBankLog::LEVEL_INFO, 'SUCCESS', [
             'va_number' => $vaNumber,
             'ref'       => $ref,
-            'amount'    => (float) $terbayar,
-            'message'   => "BTN callback sukses: fee_type={$payment->fee_type}",
+            'amount'    => $terbayar,
+            'message'   => "BTN callback sukses: fee_type={$payment->fee_type}, masuk={$terbayar}, total_terbayar={$newPaidAmount}",
         ]);
 
         return response()->json([

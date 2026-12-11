@@ -24,6 +24,8 @@ class Payment extends Model
 
     protected $casts = [
         'verified_at' => 'datetime',
+        'amount'      => 'float',
+        'paid_amount' => 'float',
     ];
 
     const STATUS_PENDING = 'pending';
@@ -37,6 +39,41 @@ class Payment extends Model
 
     const BANK_BTN = 'btn';
     const BANK_BCA = 'bca';
+
+    /**
+     * Scope query to payments that are still open to receive full or installment payments.
+     */
+    public function scopePayable($query)
+    {
+        return $query->where(function ($q) {
+            $q->where('status', self::STATUS_PENDING)
+              ->orWhere(function ($q2) {
+                  $q2->where('status', self::STATUS_SUCCESS)
+                     ->where(function ($q3) {
+                         $q3->whereNull('paid_amount')
+                            ->orWhereColumn('paid_amount', '<', 'amount');
+                     });
+              });
+        });
+    }
+
+    /**
+     * Remaining unpaid amount for this payment record.
+     */
+    public function remainingAmount(): float
+    {
+        return max(0.0, (float) $this->amount - (float) ($this->paid_amount ?? 0));
+    }
+
+    /**
+     * Whether this payment has been paid in full.
+     */
+    public function isFullyPaid(): bool
+    {
+        return $this->status === self::STATUS_SUCCESS
+            && (float) $this->amount > 0
+            && $this->remainingAmount() <= 0;
+    }
 
     public function registration(): BelongsTo
     {

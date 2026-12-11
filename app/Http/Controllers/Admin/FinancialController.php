@@ -205,17 +205,19 @@ class FinancialController extends Controller
                         } catch (\Throwable) {}
                     }
 
+                    $newPaidAmount = max((float) ($payment->paid_amount ?? 0), (float) $terbayar);
+
                     $payment->update([
                         'status'      => \App\Models\Payment::STATUS_SUCCESS,
-                        'paid_amount' => $terbayar,
+                        'paid_amount' => $newPaidAmount,
                         'verified_by' => auth()->id(),
                         'verified_at' => $verifiedAt,
                         'admin_note'  => 'Auto-verified by BTN VA Inquiry'
                     ]);
-                    if ($fee && $fee->sort_order == 1) {
+                    if ($fee && $fee->sort_order == 1 && $payment->isFullyPaid()) {
                          $payment->registration->update(['payment_status' => 'success']);
                     }
-                    return back()->with('status', 'Status VA: Sudah Dibayar (Rp ' . number_format($terbayar, 0, ',', '.') . '). Sistem telah mengupdate status otomatis.');
+                    return back()->with('status', 'Status VA: Sudah Dibayar (Rp ' . number_format($newPaidAmount, 0, ',', '.') . '). Sistem telah mengupdate status otomatis.');
                 }
 
                 return back()->with('status', 'Inquiry VA berhasil. Status: Belum Dibayar. (Respon API: ' . json_encode($rspData) . ')');
