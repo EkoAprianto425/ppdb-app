@@ -103,7 +103,7 @@
 
     // Cek apakah pembayaran administrasi (sort_order 2) sudah lunas
     $hasPaidFee2 = $feeData->where('sort_order', 2)->filter(function($f) {
-        return $f->status === 'success' && ($f->paid_amount ?? 0) === $f->amount;
+        return $f->status === 'success' && (float) ($f->paid_amount ?? 0) === (float) $f->amount;
     })->isNotEmpty();
 
     // Pop-up keringanan tampil jika: lulus, sudah bayar fee > 1, belum pernah mengajukan keringanan
